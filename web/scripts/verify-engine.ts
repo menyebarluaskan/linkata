@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { parseLKV1 } from '../src/engine/vectorStore';
 import {
-  CuratedPuzzle,
   EngineValidationError,
   GameEngine,
   calibrateScore,
@@ -23,17 +22,13 @@ const vecArrayBuffer = vecBufNode.buffer.slice(
   vecBufNode.byteOffset,
   vecBufNode.byteOffset + vecBufNode.byteLength
 );
-const puzzles: CuratedPuzzle[] = JSON.parse(
-  fs.readFileSync(path.join(repoRoot, 'data/puzzles.json'), 'utf-8')
-);
 
 const store = parseLKV1(vecArrayBuffer);
-const engine = new GameEngine(store, puzzles);
+const engine = new GameEngine(store);
 
 // 1. Metadata & vocabulary parity
 assert.equal(store.count(), 53048, `Expected 53048 words, got ${store.count()}`);
 assert.equal(store.dim, 300, `Expected dim 300, got ${store.dim}`);
-assert.equal(puzzles.length, 105, `Expected 105 puzzles, got ${puzzles.length}`);
 
 // 2. Calibrated similarity parity against Go measurements
 const kopiTeh = calibrateScore(store.cosine('kopi', 'teh')!);
@@ -105,14 +100,17 @@ assert.ok(
   `Clue score mismatch: ${clue.score}`
 );
 
-// 5. Offline daily WIB determinism parity (2026-12-01 23:30 UTC -> 2026-12-02 WIB = #2)
-const wibNextDay = getOfflineDailyPuzzle(
-  puzzles,
-  new Date('2026-12-01T23:30:00Z')
-);
-assert.equal(wibNextDay.date, '2026-12-02');
-assert.equal(wibNextDay.number, 2);
-assert.equal(wibNextDay.id, 2);
+// 5. Dynamic practice & offline daily WIB determinism
+const practice = engine.randomPracticePuzzle();
+assert.ok(store.has(practice.start) && store.has(practice.end));
+assert.notEqual(practice.start, practice.end);
+
+const d1 = getOfflineDailyPuzzle(store, new Date('2026-12-01T23:30:00Z'));
+const d2 = getOfflineDailyPuzzle(store, new Date('2026-12-02T05:00:00Z'));
+assert.equal(d1.date, '2026-12-02');
+assert.equal(d1.number, 2);
+assert.equal(d1.start, d2.start);
+assert.equal(d1.end, d2.end);
 
 // 6. Real winning board detection
 const winBoard = engine.evaluateBoard('kopi', 'teh', ['susu']);
@@ -121,5 +119,5 @@ assert.deepEqual(winBoard.shortestPath, ['kopi', 'teh']);
 assert.ok(winBoard.avgPathStrength >= 0.78);
 
 console.log(
-  `TS Engine Parity PASS | vocab=${store.count()} | kopi/teh=${kopiTeh.toFixed(4)} | clue=${clue.word}->${clue.connectsTo} (${clue.score.toFixed(4)})`
+  `TS Engine Parity PASS | vocab=${store.count()} | kopi/teh=${kopiTeh.toFixed(4)} | clue=${clue.word}->${clue.connectsTo} (${clue.score.toFixed(4)}) | practice=${practice.start}<->${practice.end}`
 );

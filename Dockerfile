@@ -23,11 +23,9 @@ RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 COPY --from=backend /linkata /app/linkata
 COPY data/vectors.lkv /app/data/vectors.lkv
-COPY data/puzzles.json /app/data/puzzles.json
 
 ENV PORT=8080
 ENV VECTORS_PATH=/app/data/vectors.lkv
-ENV PUZZLES_PATH=/app/data/puzzles.json
 
 EXPOSE 8080
 CMD ["/app/linkata"]

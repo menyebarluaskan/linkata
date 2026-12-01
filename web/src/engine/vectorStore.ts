@@ -67,6 +67,20 @@ export class VectorStore {
     return dot * ni * nj;
   }
 
+  countNeighborsAbove(word: string, minCosine: number): number {
+    const id = this.index.get(word);
+    if (id === undefined) return 0;
+    const n = this.words.length;
+    let count = 0;
+    for (let j = 0; j < n; j++) {
+      if (j === id) continue;
+      if (this.cosineById(id, j) >= minCosine) {
+        count++;
+      }
+    }
+    return count;
+  }
+
   findBridgeClue(
     startWords: string[],
     endWords: string[],

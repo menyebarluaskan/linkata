@@ -29,7 +29,8 @@ func main() {
 
 	port := envOrDefault("PORT", "8080")
 	vectorsPath := envOrDefault("VECTORS_PATH", "data/vectors.lkv")
-	puzzlesPath := envOrDefault("PUZZLES_PATH", "data/puzzles.json")
+	puzzlesPath := os.Getenv("PUZZLES_PATH")
+	dailyJSONPath := envOrDefault("DAILY_JSON_PATH", "data/daily-site/daily.json")
 
 	var linkThreshold float32
 	if raw := os.Getenv("LINK_THRESHOLD"); raw != "" {
@@ -44,9 +45,14 @@ func main() {
 	}
 	multi := vectors.NewMultiStore(store)
 
-	puzzles, err := game.LoadPuzzles(puzzlesPath)
-	if err != nil {
-		log.Fatalf("failed to load puzzles from %s: %v", puzzlesPath, err)
+	var puzzles *game.PuzzleSet
+	if puzzlesPath != "" {
+		puzzles, err = game.LoadPuzzles(puzzlesPath)
+		if err != nil {
+			log.Fatalf("failed to load puzzles from %s: %v", puzzlesPath, err)
+		}
+	} else {
+		puzzles = game.NewDynamicPuzzleSet(store, dailyJSONPath)
 	}
 
 	engine := game.NewEngine(multi, puzzles, linkThreshold)

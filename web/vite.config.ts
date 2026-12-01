@@ -29,17 +29,13 @@ function linkataDataAssetsPlugin(): Plugin {
       file: path.join(repoDataDir, 'vectors.lkv'),
       contentType: 'application/octet-stream',
     },
-    '/puzzles.json': {
-      file: path.join(repoDataDir, 'puzzles.json'),
-      contentType: 'application/json; charset=utf-8',
-    },
     '/daily.json': {
       file: path.join(repoDataDir, 'daily-site', 'daily.json'),
       contentType: 'application/json; charset=utf-8',
     },
-    '/schedule.json': {
-      file: path.join(repoDataDir, 'daily-site', 'schedule.json'),
-      contentType: 'application/json; charset=utf-8',
+    '/daily.txt': {
+      file: path.join(repoDataDir, 'daily-site', 'daily.txt'),
+      contentType: 'text/plain; charset=utf-8',
     },
   };
 
@@ -65,12 +61,8 @@ function linkataDataAssetsPlugin(): Plugin {
     closeBundle() {
       fs.mkdirSync(distDir, { recursive: true });
       const vectorsSrc = path.join(repoDataDir, 'vectors.lkv');
-      const puzzlesSrc = path.join(repoDataDir, 'puzzles.json');
       if (fs.existsSync(vectorsSrc)) {
         fs.copyFileSync(vectorsSrc, path.join(distDir, 'vectors.lkv'));
-      }
-      if (fs.existsSync(puzzlesSrc)) {
-        fs.copyFileSync(puzzlesSrc, path.join(distDir, 'puzzles.json'));
       }
       copyDirRecursive(path.join(repoDataDir, 'daily-site'), distDir);
     },

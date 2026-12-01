@@ -1,12 +1,11 @@
-const STATIC_CACHE = 'linkata-static-v1';
-const FEED_CACHE = 'linkata-feed-v1';
+const STATIC_CACHE = 'linkata-static-v2';
+const FEED_CACHE = 'linkata-feed-v2';
 
 const PRECACHE_URLS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './icon.svg',
-  './puzzles.json',
 ];
 
 self.addEventListener('install', (event) => {
@@ -36,7 +35,6 @@ self.addEventListener('activate', (event) => {
 function isFeedOrNavigation(request, url) {
   if (request.mode === 'navigate') return true;
   return (
-    url.pathname.endsWith('/schedule.json') ||
     url.pathname.endsWith('/daily.json') ||
     url.pathname.endsWith('/daily.txt')
   );
@@ -45,7 +43,6 @@ function isFeedOrNavigation(request, url) {
 function isImmutableAsset(url) {
   return (
     url.pathname.endsWith('/vectors.lkv') ||
-    url.pathname.endsWith('/puzzles.json') ||
     url.pathname.includes('/assets/')
   );
 }

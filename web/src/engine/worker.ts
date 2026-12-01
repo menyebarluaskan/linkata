@@ -1,6 +1,5 @@
 import { GameMode } from '../types/game';
 import {
-  CuratedPuzzle,
   EngineValidationError,
   GameEngine,
   getOfflineDailyPuzzle,
@@ -8,10 +7,10 @@ import {
 import { parseLKV1 } from './vectorStore';
 
 type WorkerRequest =
-  | { id: number; type: 'init'; payload: { vectorsUrl: string; puzzlesUrl: string } }
+  | { id: number; type: 'init'; payload: { vectorsUrl: string } }
   | { id: number; type: 'health' }
   | { id: number; type: 'offlineDaily' }
-  | { id: number; type: 'randomPractice'; payload: { excludeId?: number } }
+  | { id: number; type: 'randomPractice' }
   | {
       id: number;
       type: 'evaluateBoard';
@@ -36,7 +35,6 @@ interface WorkerGlobalLike {
 const workerScope = self as unknown as WorkerGlobalLike;
 
 let engine: GameEngine | null = null;
-let puzzles: CuratedPuzzle[] = [];
 
 function requireEngine(): GameEngine {
   if (!engine) {
@@ -51,23 +49,13 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     switch (req.type) {
       case 'init': {
         if (!engine) {
-          const [vecRes, puzRes] = await Promise.all([
-            fetch(req.payload.vectorsUrl),
-            fetch(req.payload.puzzlesUrl),
-          ]);
+          const vecRes = await fetch(req.payload.vectorsUrl);
           if (!vecRes.ok) {
             throw new Error(`Gagal mengunduh kamus vektor (${vecRes.status}).`);
           }
-          if (!puzRes.ok) {
-            throw new Error(`Gagal mengunduh daftar teka-teki (${puzRes.status}).`);
-          }
-          const [vecBuf, puzJson] = await Promise.all([
-            vecRes.arrayBuffer(),
-            puzRes.json() as Promise<CuratedPuzzle[]>,
-          ]);
+          const vecBuf = await vecRes.arrayBuffer();
           const store = parseLKV1(vecBuf);
-          puzzles = puzJson;
-          engine = new GameEngine(store, puzzles);
+          engine = new GameEngine(store);
         }
         workerScope.postMessage({
           id: req.id,
@@ -75,7 +63,7 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           result: {
             status: 'ok',
             vocabSize: engine.store.count(),
-            puzzleCount: engine.puzzles.length,
+            puzzleCount: 0,
           },
         });
         break;
@@ -89,18 +77,18 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           result: {
             status: 'ok',
             vocabSize: eng.store.count(),
-            puzzleCount: eng.puzzles.length,
+            puzzleCount: 0,
           },
         });
         break;
       }
 
       case 'offlineDaily': {
-        requireEngine();
+        const eng = requireEngine();
         workerScope.postMessage({
           id: req.id,
           ok: true,
-          result: getOfflineDailyPuzzle(puzzles),
+          result: getOfflineDailyPuzzle(eng.store),
         });
         break;
       }
@@ -110,7 +98,7 @@ workerScope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         workerScope.postMessage({
           id: req.id,
           ok: true,
-          result: eng.randomPracticePuzzle(req.payload.excludeId),
+          result: eng.randomPracticePuzzle(),
         });
         break;
       }

@@ -158,3 +158,17 @@ func TestDailyPuzzleWIBDeterminism(t *testing.T) {
 		t.Fatalf("unexpected WIB day 1 puzzle: %+v", d1)
 	}
 }
+
+func TestDynamicPuzzleSetGeneration(t *testing.T) {
+	eng := buildTestEngine(t)
+	dyn := NewDynamicPuzzleSet(eng.store.Primary(), "")
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	d := dyn.DailyPuzzle(now)
+	if d.Start == "" || d.End == "" || d.Start == d.End {
+		t.Fatalf("invalid dynamic daily puzzle: %+v", d)
+	}
+	p := dyn.RandomPracticePuzzle(0)
+	if p.Start == "" || p.End == "" || p.Start == p.End {
+		t.Fatalf("invalid dynamic practice puzzle: %+v", p)
+	}
+}

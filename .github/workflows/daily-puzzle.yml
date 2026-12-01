@@ -2,15 +2,9 @@ name: Daily Puzzle & GitHub Pages
 
 on:
   schedule:
-    # 16:30 UTC = 23:30 WIB (30 minutes before midnight Jakarta time)
-    - cron: '30 16 * * *'
+    # 17:05 UTC = 00:05 WIB (right after midnight Jakarta time)
+    - cron: '5 17 * * *'
   workflow_dispatch:
-    inputs:
-      dynamic:
-        description: 'Force dynamic pair generation instead of curated list'
-        required: false
-        default: false
-        type: boolean
   push:
     branches:
       - main
@@ -39,19 +33,12 @@ jobs:
         with:
           go-version: '1.24'
 
-      - name: Generate daily puzzle feed
+      - name: Generate today's dynamic daily puzzle
         run: |
-          DYNAMIC_FLAG=""
-          if [ "${{ inputs.dynamic }}" = "true" ]; then
-            DYNAMIC_FLAG="--dynamic"
-          fi
           go run ./cmd/gen-daily \
             --vectors data/vectors.lkv \
-            --puzzles data/puzzles.json \
             --history data/daily-history.json \
-            --out-dir /tmp/daily-site \
-            --days-ahead 3 \
-            $DYNAMIC_FLAG
+            --out-dir /tmp/daily-site
 
       - name: Commit updated daily history
         run: |

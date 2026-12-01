@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/linkata/linkata/internal/game"
 	"github.com/linkata/linkata/internal/vectors"
 )
 
@@ -42,44 +41,38 @@ func buildTestStore(t *testing.T) *vectors.Store {
 	return st
 }
 
-func TestGenerateDailyScheduleCuratedDynamicAndArtifacts(t *testing.T) {
+func TestGenerateDynamicDailyAndArtifacts(t *testing.T) {
 	store := buildTestStore(t)
 	loc := wibLocation()
 	base := time.Date(2026, 12, 1, 10, 0, 0, 0, loc)
 
-	curated := []game.Puzzle{
-		{ID: 1, Start: "kataaa", End: "kataba", Theme: "Curated 1"},
-	}
-
-	all, today, err := generateDailySchedule(store, curated, nil, base, 2, false, 5, base)
+	// Default daysAhead=0 generates today's puzzle only
+	all, today, err := generateDailySchedule(store, nil, base, 0, 5, 42, base)
 	if err != nil {
 		t.Fatalf("generateDailySchedule: %v", err)
 	}
-	if len(all) != 3 {
-		t.Fatalf("expected 3 schedule entries, got %d", len(all))
+	if len(all) != 1 {
+		t.Fatalf("expected 1 entry for daysAhead=0, got %d", len(all))
 	}
-	if today.Date != "2026-12-01" || today.Number != 1 || today.Start != "kataaa" || today.End != "kataba" {
+	if today.Date != "2026-12-01" || today.Number != 1 || today.Source != "dynamic" {
 		t.Fatalf("unexpected today entry: %+v", today)
 	}
-	if all[1].Source != "dynamic" || all[2].Source != "dynamic" {
-		t.Fatalf("expected day 2 and 3 to fall back to dynamic, got %+v", all)
-	}
-	if all[1].Start == "" || all[1].End == "" || all[1].Start == all[1].End {
-		t.Fatalf("invalid dynamic pair: %+v", all[1])
+	if today.Start == "" || today.End == "" || today.Start == today.End {
+		t.Fatalf("invalid dynamic pair: %+v", today)
 	}
 
-	// Idempotency: re-running with existing history preserves exact same entries
-	all2, today2, err := generateDailySchedule(store, curated, all, base, 2, false, 5, base)
+	// Idempotency: re-running for the same date preserves existing entry
+	all2, today2, err := generateDailySchedule(store, all, base, 0, 5, 99, base)
 	if err != nil {
 		t.Fatalf("second generateDailySchedule: %v", err)
 	}
-	if len(all2) != 3 || today2.Start != today.Start || all2[1].Start != all[1].Start {
+	if len(all2) != 1 || today2.Start != today.Start || today2.End != today.End {
 		t.Fatalf("expected idempotent history preservation")
 	}
 
-	// Write artifacts and verify outputs
+	// Write artifacts and verify outputs (no schedule.json)
 	outDir := t.TempDir()
-	if err := writeArtifacts(outDir, all, today, base, loc, base); err != nil {
+	if err := writeArtifacts(outDir, all, today, base, loc); err != nil {
 		t.Fatalf("writeArtifacts: %v", err)
 	}
 
@@ -88,24 +81,20 @@ func TestGenerateDailyScheduleCuratedDynamicAndArtifacts(t *testing.T) {
 		t.Fatalf("read daily.json: %v", err)
 	}
 	var parsedDaily DailyEntry
-	if err := json.Unmarshal(rawDaily, &parsedDaily); err != nil || parsedDaily.Start != "kataaa" {
+	if err := json.Unmarshal(rawDaily, &parsedDaily); err != nil || parsedDaily.Start != today.Start {
 		t.Fatalf("invalid daily.json: %v (%s)", err, string(rawDaily))
 	}
 
-	rawSched, err := os.ReadFile(filepath.Join(outDir, "schedule.json"))
-	if err != nil {
-		t.Fatalf("read schedule.json: %v", err)
-	}
-	var parsedSched ScheduleFeed
-	if err := json.Unmarshal(rawSched, &parsedSched); err != nil || len(parsedSched.Puzzles) != 3 {
-		t.Fatalf("invalid schedule.json: %v (%s)", err, string(rawSched))
+	if _, err := os.Stat(filepath.Join(outDir, "schedule.json")); !os.IsNotExist(err) {
+		t.Fatalf("schedule.json should not be generated")
 	}
 
 	rawTxt, err := os.ReadFile(filepath.Join(outDir, "daily.txt"))
 	if err != nil {
 		t.Fatalf("read daily.txt: %v", err)
 	}
-	if !strings.Contains(string(rawTxt), "kataaa <-> kataba") {
+	wantPair := fmt.Sprintf("%s <-> %s", today.Start, today.End)
+	if !strings.Contains(string(rawTxt), wantPair) {
 		t.Fatalf("unexpected daily.txt: %s", string(rawTxt))
 	}
 

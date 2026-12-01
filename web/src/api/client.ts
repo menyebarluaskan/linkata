@@ -147,8 +147,7 @@ async function ensureWorkerReady(): Promise<HealthResponse> {
   if (initPromise) return initPromise;
   setBootStatus('loading');
   const vectorsUrl = new URL('vectors.lkv', document.baseURI).href;
-  const puzzlesUrl = new URL('puzzles.json', document.baseURI).href;
-  initPromise = callWorker<HealthResponse>('init', { vectorsUrl, puzzlesUrl })
+  initPromise = callWorker<HealthResponse>('init', { vectorsUrl })
     .then((res) => {
       setBootStatus('ready');
       return res;

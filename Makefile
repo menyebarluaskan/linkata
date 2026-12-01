@@ -10,7 +10,7 @@ build-data:
 	./scripts/build-data.sh
 
 gen-daily:
-	go run ./cmd/gen-daily --out-dir data/daily-site --days-ahead 3
+	go run ./cmd/gen-daily --out-dir data/daily-site
 
 build-static: gen-daily
 	cd web && pnpm typecheck && pnpm build

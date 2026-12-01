@@ -398,7 +398,7 @@ func main() {
 	fasttextPath := flag.String("fasttext", "", "Path to Indonesian fastText .vec or .vec.gz")
 	numberbatchPath := flag.String("numberbatch", "", "Path to ConceptNet Numberbatch .txt or .txt.gz")
 	blocklistPath := flag.String("blocklist", "data/blocklist.txt", "Path to profanity/blocklist file")
-	puzzlesPath := flag.String("puzzles", "data/puzzles.json", "Path to puzzles.json for validation")
+	puzzlesPath := flag.String("puzzles", "", "Optional path to puzzles.json for validation")
 	outPath := flag.String("out", "data/vectors.lkv", "Output LKV1 binary path")
 	verify := flag.Bool("verify", false, "Verify the generated vector store and puzzles")
 	verifyOnly := flag.Bool("verify-only", false, "Verify an existing LKV1 vector store and puzzles without rebuilding")

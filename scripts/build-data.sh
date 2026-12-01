@@ -31,6 +31,5 @@ go run ./cmd/build-vectors \
   --kbbi "$KBBI_FILE" \
   --fasttext "$FT_FILE" \
   --blocklist "$ROOT_DIR/data/blocklist.txt" \
-  --puzzles "$ROOT_DIR/data/puzzles.json" \
   --out "$ROOT_DIR/data/vectors.lkv" \
   --verify

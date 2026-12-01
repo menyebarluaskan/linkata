@@ -1,7 +1,7 @@
 package main
 
 import (
-	"crypto/sha256"
+	crand "crypto/rand"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -17,7 +17,6 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/linkata/linkata/internal/game"
 	"github.com/linkata/linkata/internal/vectors"
 )
 
@@ -26,10 +25,12 @@ const (
 	wibEpochMonth = 12
 	wibEpochDay   = 1
 
-	dynamicRawLinkCutoff    = float32(0.41)
-	dynamicMinNeighbors     = 25
-	dynamicMaxDirectCosine  = float32(0.22)
-	curatedMaxDirectCosine  = float32(0.25)
+	dynamicRawLinkCutoff   = float32(0.41)
+	dynamicMinNeighbors    = 25
+	dynamicMaxDirectCosine = float32(0.22)
+
+	freqBandStart = 250
+	freqBandEnd   = 4500
 )
 
 // DailyEntry represents one generated daily puzzle in history and feeds.
@@ -39,16 +40,35 @@ type DailyEntry struct {
 	Date        string `json:"date"`
 	Start       string `json:"start"`
 	End         string `json:"end"`
-	Theme       string `json:"theme,omitempty"`
-	Source      string `json:"source,omitempty"`
+	Source      string `json:"source"`
 	GeneratedAt string `json:"generatedAt"`
 }
 
-// ScheduleFeed is published to schedule.json on GitHub Pages.
-type ScheduleFeed struct {
-	UpdatedAt string       `json:"updatedAt"`
-	Timezone  string       `json:"timezone"`
-	Puzzles   []DailyEntry `json:"puzzles"`
+var dynamicStopwords = map[string]bool{
+	"bila": true, "nyaris": true, "betul": true, "beda": true, "ikut": true,
+	"harus": true, "masih": true, "sangat": true, "semua": true, "setiap": true,
+	"antara": true, "tanpa": true, "namun": true, "tetapi": true, "karena": true,
+	"dengan": true, "untuk": true, "dalam": true, "tidak": true, "bukan": true,
+	"sudah": true, "belum": true, "hanya": true, "lebih": true, "paling": true,
+	"sendiri": true, "lainnya": true, "sejak": true, "selama": true, "hingga": true,
+	"sampai": true, "yaitu": true, "yakni": true, "bahwa": true, "kalau": true,
+	"ketika": true, "seperti": true, "adalah": true, "sebagai": true, "tersebut": true,
+	"melalui": true, "menurut": true, "terhadap": true, "bahkan": true, "justru": true,
+	"saja": true, "agar": true, "supaya": true, "walau": true, "meski": true,
+	"cukup": true, "sering": true, "hampir": true, "terus": true, "langsung": true,
+	"besar": true, "kecil": true, "tinggi": true, "rendah": true, "lama": true,
+	"cepat": true, "dekat": true, "jauh": true, "baik": true, "buruk": true,
+	"benar": true, "salah": true, "baru": true, "lain": true, "sama": true,
+	"banyak": true, "sedikit": true, "utama": true, "umum": true, "khusus": true,
+	"resmi": true, "asli": true, "jelas": true, "tepat": true,
+}
+
+var badPrefixes = []string{
+	"meng", "meny", "mem", "men", "ber", "ter", "per", "pen", "pem", "peng", "peny", "di", "ke", "se",
+}
+
+var badSuffixes = []string{
+	"nya", "kan", "lah", "kah", "pun",
 }
 
 func wibLocation() *time.Location {
@@ -67,18 +87,6 @@ func puzzleNumberForDate(date time.Time, loc *time.Location) int {
 		days = 0
 	}
 	return days + 1
-}
-
-func loadCuratedPuzzles(path string) ([]game.Puzzle, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var puzzles []game.Puzzle
-	if err := json.Unmarshal(raw, &puzzles); err != nil {
-		return nil, err
-	}
-	return puzzles, nil
 }
 
 func loadHistory(path string) ([]DailyEntry, error) {
@@ -106,16 +114,39 @@ func pairKey(a, b string) string {
 	return a + "::" + b
 }
 
-func deterministicSeed(dateStr string) [32]byte {
-	return sha256.Sum256([]byte("linkata-daily-seed:" + dateStr))
+func newRNG(seed int64) (*rand.Rand, error) {
+	if seed != 0 {
+		u := uint64(seed)
+		return rand.New(rand.NewPCG(u, u^0x9e3779b97f4a7c15)), nil
+	}
+	var buf [16]byte
+	if _, err := crand.Read(buf[:]); err != nil {
+		return nil, fmt.Errorf("crypto rand: %w", err)
+	}
+	s1 := binary.LittleEndian.Uint64(buf[0:8])
+	s2 := binary.LittleEndian.Uint64(buf[8:16])
+	return rand.New(rand.NewPCG(s1, s2)), nil
 }
 
 func isGoodDynamicWord(w string) bool {
-	if len(w) < 4 || len(w) > 10 {
+	if len(w) < 4 || len(w) > 9 {
 		return false
 	}
 	for i := 0; i < len(w); i++ {
 		if w[i] < 'a' || w[i] > 'z' {
+			return false
+		}
+	}
+	if dynamicStopwords[w] {
+		return false
+	}
+	for _, p := range badPrefixes {
+		if strings.HasPrefix(w, p) {
+			return false
+		}
+	}
+	for _, s := range badSuffixes {
+		if strings.HasSuffix(w, s) {
 			return false
 		}
 	}
@@ -124,7 +155,7 @@ func isGoodDynamicWord(w string) bool {
 
 func pickDynamicPair(
 	store *vectors.Store,
-	dateStr string,
+	rng *rand.Rand,
 	usedPairs map[string]bool,
 	minNeighbors int,
 ) (string, string, error) {
@@ -133,10 +164,21 @@ func pickDynamicPair(
 		return "", "", errors.New("vector store too small for dynamic puzzle")
 	}
 
-	seedBytes := deterministicSeed(dateStr)
-	s1 := binary.LittleEndian.Uint64(seedBytes[0:8])
-	s2 := binary.LittleEndian.Uint64(seedBytes[8:16])
-	rng := rand.New(rand.NewPCG(s1, s2))
+	bandStart := 0
+	bandEnd := n
+	if n >= 500 {
+		bandStart = freqBandStart
+		bandEnd = freqBandEnd
+		if bandEnd > n {
+			bandEnd = n
+		}
+	}
+	bandLen := bandEnd - bandStart
+	if bandLen < 2 {
+		bandStart = 0
+		bandEnd = n
+		bandLen = n
+	}
 
 	neighborCache := make(map[string]int)
 	hasEnoughNeighbors := func(w string) bool {
@@ -148,11 +190,10 @@ func pickDynamicPair(
 		return c >= minNeighbors
 	}
 
-	// Lazily sample words from the store so dynamic generation finishes in <100ms.
 	var candidates []string
-	maxSampleAttempts := 1200
-	for attempt := 0; attempt < maxSampleAttempts && len(candidates) < 36; attempt++ {
-		idx := uint32(rng.IntN(n))
+	maxSampleAttempts := 1500
+	for attempt := 0; attempt < maxSampleAttempts && len(candidates) < 40; attempt++ {
+		idx := uint32(bandStart + rng.IntN(bandLen))
 		w := store.WordAt(idx)
 		if !isGoodDynamicWord(w) {
 			continue
@@ -166,7 +207,7 @@ func pickDynamicPair(
 	}
 
 	if len(candidates) < 2 {
-		return "", "", fmt.Errorf("failed to find enough well-connected Indonesian words for %s", dateStr)
+		return "", "", errors.New("failed to find enough well-connected Indonesian words")
 	}
 
 	for i := 0; i < len(candidates); i++ {
@@ -182,20 +223,24 @@ func pickDynamicPair(
 		}
 	}
 
-	return "", "", fmt.Errorf("could not find unrelated dynamic pair for %s", dateStr)
+	return "", "", errors.New("could not find unrelated dynamic pair")
 }
 
 func generateDailySchedule(
 	store *vectors.Store,
-	curated []game.Puzzle,
 	history []DailyEntry,
 	baseDate time.Time,
 	daysAhead int,
-	forceDynamic bool,
 	minDynamicNeighbors int,
+	seed int64,
 	now time.Time,
 ) ([]DailyEntry, DailyEntry, error) {
 	loc := wibLocation()
+	rng, err := newRNG(seed)
+	if err != nil {
+		return nil, DailyEntry{}, err
+	}
+
 	byDate := make(map[string]DailyEntry, len(history))
 	usedPairs := make(map[string]bool, len(history))
 	maxID := 0
@@ -206,25 +251,6 @@ func generateDailySchedule(
 		if entry.ID > maxID {
 			maxID = entry.ID
 		}
-	}
-	for _, pz := range curated {
-		if pz.ID > maxID {
-			maxID = pz.ID
-		}
-	}
-
-	nextCurated := func() (game.Puzzle, bool) {
-		for _, pz := range curated {
-			if usedPairs[pairKey(pz.Start, pz.End)] {
-				continue
-			}
-			cos, ok := store.Cosine(pz.Start, pz.End)
-			if !ok || cos >= curatedMaxDirectCosine {
-				continue
-			}
-			return pz, true
-		}
-		return game.Puzzle{}, false
 	}
 
 	generatedAt := now.UTC().Format(time.RFC3339)
@@ -242,40 +268,19 @@ func generateDailySchedule(
 			continue
 		}
 
-		var entry DailyEntry
-		num := puzzleNumberForDate(targetDay, loc)
-
-		if !forceDynamic {
-			if pz, ok := nextCurated(); ok {
-				entry = DailyEntry{
-					ID:          pz.ID,
-					Number:      num,
-					Date:        dateStr,
-					Start:       pz.Start,
-					End:         pz.End,
-					Theme:       pz.Theme,
-					Source:      "curated",
-					GeneratedAt: generatedAt,
-				}
-			}
+		start, end, err := pickDynamicPair(store, rng, usedPairs, minDynamicNeighbors)
+		if err != nil {
+			return nil, DailyEntry{}, fmt.Errorf("generate %s: %w", dateStr, err)
 		}
-
-		if entry.Start == "" {
-			start, end, err := pickDynamicPair(store, dateStr, usedPairs, minDynamicNeighbors)
-			if err != nil {
-				return nil, DailyEntry{}, err
-			}
-			maxID++
-			entry = DailyEntry{
-				ID:          maxID,
-				Number:      num,
-				Date:        dateStr,
-				Start:       start,
-				End:         end,
-				Theme:       "Pasangan Harian Otomatis",
-				Source:      "dynamic",
-				GeneratedAt: generatedAt,
-			}
+		maxID++
+		entry := DailyEntry{
+			ID:          maxID,
+			Number:      puzzleNumberForDate(targetDay, loc),
+			Date:        dateStr,
+			Start:       start,
+			End:         end,
+			Source:      "dynamic",
+			GeneratedAt: generatedAt,
 		}
 
 		byDate[dateStr] = entry
@@ -296,20 +301,15 @@ func generateDailySchedule(
 	return allEntries, todayEntry, nil
 }
 
-func renderDailyHTML(today DailyEntry, recent []DailyEntry) string {
+func renderDailyHTML(today DailyEntry, past []DailyEntry) string {
 	esc := html.EscapeString
 	var historyRows strings.Builder
-	for i := len(recent) - 1; i >= 0; i-- {
-		r := recent[i]
+	for i := len(past) - 1; i >= 0; i-- {
+		r := past[i]
 		historyRows.WriteString(fmt.Sprintf(
 			`<li><span class="num">#%d</span> <span class="dt">%s</span> <span class="pair">%s &harr; %s</span></li>`+"\n",
 			r.Number, esc(r.Date), esc(r.Start), esc(r.End),
 		))
-	}
-
-	themeHTML := ""
-	if today.Theme != "" {
-		themeHTML = fmt.Sprintf(`<p class="theme">Tema: %s</p>`, esc(today.Theme))
 	}
 
 	return fmt.Sprintf(`<!doctype html>
@@ -344,7 +344,6 @@ func renderDailyHTML(today DailyEntry, recent []DailyEntry) string {
     .start { background: #0D9488; }
     .end { background: #EA580C; }
     .arrow { font-size: 22px; color: #A8A29E; font-weight: 700; }
-    .theme { margin: 6px 0 0; font-size: 14px; color: #78716C; }
     .cta {
       display: inline-block; margin-top: 20px; padding: 12px 22px; border-radius: 12px;
       background: #1C1917; color: #FFFFFF; text-decoration: none; font-weight: 700; font-size: 15px;
@@ -369,14 +368,12 @@ func renderDailyHTML(today DailyEntry, recent []DailyEntry) string {
       <span class="arrow">&rarr;</span>
       <span class="pill end">%s</span>
     </div>
-    %s
     <a class="cta" href="../">Mainkan Linkata</a>
     <div class="links">
       <a href="../daily.json">daily.json</a>
-      <a href="../schedule.json">schedule.json</a>
       <a href="../daily.txt">daily.txt</a>
     </div>
-    <h2>Jadwal &amp; Riwayat</h2>
+    <h2>Arsip Harian</h2>
     <ul>
       %s
     </ul>
@@ -385,10 +382,10 @@ func renderDailyHTML(today DailyEntry, recent []DailyEntry) string {
 </html>
 `, today.Number, esc(today.Start), esc(today.End),
 		today.Number, esc(today.Date), esc(today.Start), esc(today.End),
-		themeHTML, historyRows.String())
+		historyRows.String())
 }
 
-func writeArtifacts(outDir string, allEntries []DailyEntry, today DailyEntry, baseDate time.Time, loc *time.Location, now time.Time) error {
+func writeArtifacts(outDir string, allEntries []DailyEntry, today DailyEntry, baseDate time.Time, loc *time.Location) error {
 	if err := os.MkdirAll(filepath.Join(outDir, "daily"), 0o755); err != nil {
 		return err
 	}
@@ -401,34 +398,21 @@ func writeArtifacts(outDir string, allEntries []DailyEntry, today DailyEntry, ba
 		return err
 	}
 
-	// Keep last 7 days + today + upcoming days in schedule.json
-	cutoffDate := time.Date(baseDate.Year(), baseDate.Month(), baseDate.Day()-7, 0, 0, 0, 0, loc).Format("2006-01-02")
-	var window []DailyEntry
-	for _, e := range allEntries {
-		if e.Date >= cutoffDate {
-			window = append(window, e)
-		}
-	}
-
-	feed := ScheduleFeed{
-		UpdatedAt: now.UTC().Format(time.RFC3339),
-		Timezone:  "Asia/Jakarta",
-		Puzzles:   window,
-	}
-	schedBytes, err := json.MarshalIndent(feed, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(outDir, "schedule.json"), append(schedBytes, '\n'), 0o644); err != nil {
-		return err
-	}
-
 	txt := fmt.Sprintf("Linkata Harian #%d (%s): %s <-> %s\n", today.Number, today.Date, today.Start, today.End)
 	if err := os.WriteFile(filepath.Join(outDir, "daily.txt"), []byte(txt), 0o644); err != nil {
 		return err
 	}
 
-	htmlDoc := renderDailyHTML(today, window)
+	// Only display today and past entries in the public HTML archive (never future dates).
+	cutoffDate := time.Date(baseDate.Year(), baseDate.Month(), baseDate.Day()-14, 0, 0, 0, 0, loc).Format("2006-01-02")
+	var past []DailyEntry
+	for _, e := range allEntries {
+		if e.Date >= cutoffDate && e.Date <= today.Date {
+			past = append(past, e)
+		}
+	}
+
+	htmlDoc := renderDailyHTML(today, past)
 	if err := os.WriteFile(filepath.Join(outDir, "daily", "index.html"), []byte(htmlDoc), 0o644); err != nil {
 		return err
 	}
@@ -437,12 +421,11 @@ func writeArtifacts(outDir string, allEntries []DailyEntry, today DailyEntry, ba
 
 func main() {
 	vectorsPath := flag.String("vectors", "data/vectors.lkv", "Path to vectors.lkv")
-	puzzlesPath := flag.String("puzzles", "data/puzzles.json", "Path to curated puzzles.json")
 	historyPath := flag.String("history", "data/daily-history.json", "Path to daily-history.json")
 	outDir := flag.String("out-dir", "site", "Output directory for GitHub Pages daily feed files")
-	daysAhead := flag.Int("days-ahead", 3, "Number of future days to pre-generate")
+	daysAhead := flag.Int("days-ahead", 0, "Number of future days to generate (0 = today only)")
 	dateFlag := flag.String("date", "", "Override base WIB date (YYYY-MM-DD)")
-	forceDynamic := flag.Bool("dynamic", false, "Use dynamic sampling instead of curated puzzles")
+	seedFlag := flag.Int64("seed", 0, "Optional deterministic RNG seed (0 = cryptographic random)")
 	flag.Parse()
 
 	if *daysAhead < 0 {
@@ -452,10 +435,6 @@ func main() {
 	store, err := vectors.LoadFile(*vectorsPath)
 	if err != nil {
 		log.Fatalf("load vectors: %v", err)
-	}
-	curated, err := loadCuratedPuzzles(*puzzlesPath)
-	if err != nil {
-		log.Fatalf("load curated puzzles: %v", err)
 	}
 	history, err := loadHistory(*historyPath)
 	if err != nil {
@@ -475,16 +454,15 @@ func main() {
 
 	allEntries, today, err := generateDailySchedule(
 		store,
-		curated,
 		history,
 		baseDate,
 		*daysAhead,
-		*forceDynamic,
 		dynamicMinNeighbors,
+		*seedFlag,
 		now,
 	)
 	if err != nil {
-		log.Fatalf("generate daily schedule: %v", err)
+		log.Fatalf("generate daily puzzle: %v", err)
 	}
 
 	if err := os.MkdirAll(filepath.Dir(*historyPath), 0o755); err != nil {
@@ -498,7 +476,7 @@ func main() {
 		log.Fatalf("write history: %v", err)
 	}
 
-	if err := writeArtifacts(*outDir, allEntries, today, baseDate, loc, now); err != nil {
+	if err := writeArtifacts(*outDir, allEntries, today, baseDate, loc); err != nil {
 		log.Fatalf("write artifacts: %v", err)
 	}
 

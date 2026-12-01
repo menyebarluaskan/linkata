@@ -3,40 +3,9 @@
     "id": 1,
     "number": 1,
     "date": "2026-12-01",
-    "start": "kopi",
-    "end": "bintang",
-    "theme": "Santai Malam",
-    "source": "curated",
-    "generatedAt": "2026-12-01T05:29:10Z"
-  },
-  {
-    "id": 2,
-    "number": 2,
-    "date": "2026-12-02",
-    "start": "hujan",
-    "end": "algoritma",
-    "theme": "Alam \u0026 Logika",
-    "source": "curated",
-    "generatedAt": "2026-12-01T05:29:10Z"
-  },
-  {
-    "id": 3,
-    "number": 3,
-    "date": "2026-12-03",
-    "start": "laut",
-    "end": "buku",
-    "theme": "Samudra Ilmu",
-    "source": "curated",
-    "generatedAt": "2026-12-01T05:29:10Z"
-  },
-  {
-    "id": 4,
-    "number": 4,
-    "date": "2026-12-04",
-    "start": "batik",
-    "end": "komputer",
-    "theme": "Tradisi \u0026 Digital",
-    "source": "curated",
-    "generatedAt": "2026-12-01T05:29:10Z"
+    "start": "kutub",
+    "end": "artikel",
+    "source": "dynamic",
+    "generatedAt": "2026-12-01T06:29:58Z"
   }
 ]

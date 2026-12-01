@@ -16,12 +16,31 @@ export const MAX_LINKS_PER_WORD = 5;
 export const DAILY_CLUE_UNLOCK_AT = 25;
 export const PRACTICE_CLUE_UNLOCK_AT = 15;
 
-export interface CuratedPuzzle {
-  id: number;
-  start: string;
-  end: string;
-  theme?: string;
-}
+const DYNAMIC_RAW_LINK_CUTOFF = 0.41;
+const DYNAMIC_MAX_DIRECT_COSINE = 0.22;
+const DYNAMIC_MIN_NEIGHBORS = 20;
+const FREQ_BAND_START = 250;
+const FREQ_BAND_END = 4500;
+
+const DYNAMIC_STOPWORDS = new Set([
+  'bila', 'nyaris', 'betul', 'beda', 'ikut', 'harus', 'masih', 'sangat', 'semua',
+  'setiap', 'antara', 'tanpa', 'namun', 'tetapi', 'karena', 'dengan', 'untuk',
+  'dalam', 'tidak', 'bukan', 'sudah', 'belum', 'hanya', 'lebih', 'paling',
+  'sendiri', 'lainnya', 'sejak', 'selama', 'hingga', 'sampai', 'yaitu', 'yakni',
+  'bahwa', 'kalau', 'ketika', 'seperti', 'adalah', 'sebagai', 'tersebut',
+  'melalui', 'menurut', 'terhadap', 'bahkan', 'justru', 'saja', 'agar', 'supaya',
+  'walau', 'meski', 'cukup', 'sering', 'hampir', 'terus', 'langsung', 'besar',
+  'kecil', 'tinggi', 'rendah', 'lama', 'cepat', 'dekat', 'jauh', 'baik', 'buruk',
+  'benar', 'salah', 'baru', 'lain', 'sama', 'banyak', 'sedikit', 'utama', 'umum',
+  'khusus', 'resmi', 'asli', 'jelas', 'tepat', 'beliau', 'engkau', 'kalian',
+  'siapa', 'kapan', 'dimana', 'kemana', 'kenapa', 'berapa',
+]);
+
+const BAD_PREFIXES = [
+  'meng', 'meny', 'mem', 'men', 'ber', 'ter', 'per', 'pen', 'pem', 'peng', 'peny', 'di', 'ke', 'se',
+];
+
+const BAD_SUFFIXES = ['nya', 'kan', 'lah', 'kah', 'pun'];
 
 export class EngineValidationError extends Error {
   readonly code: string;
@@ -71,31 +90,131 @@ export function getWibDateString(now: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+function hashString32(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function isGoodDynamicWord(w: string): boolean {
+  if (w.length < 4 || w.length > 9) return false;
+  for (let i = 0; i < w.length; i++) {
+    const c = w.charCodeAt(i);
+    if (c < 97 || c > 122) return false;
+  }
+  if (DYNAMIC_STOPWORDS.has(w)) return false;
+  for (const p of BAD_PREFIXES) {
+    if (w.startsWith(p)) return false;
+  }
+  for (const s of BAD_SUFFIXES) {
+    if (w.endsWith(s)) return false;
+  }
+  return true;
+}
+
+function pairKey(a: string, b: string): string {
+  return a < b ? `${a}::${b}` : `${b}::${a}`;
+}
+
+export function pickDynamicPair(
+  store: VectorStore,
+  rng: () => number,
+  excludePairKey?: string,
+  minNeighbors = DYNAMIC_MIN_NEIGHBORS
+): { start: string; end: string } {
+  const n = store.count();
+  if (n < 2) {
+    throw new Error('Vector store too small for dynamic puzzle');
+  }
+
+  let bandStart = 0;
+  let bandEnd = n;
+  if (n >= 500) {
+    bandStart = FREQ_BAND_START;
+    bandEnd = Math.min(FREQ_BAND_END, n);
+  }
+  let bandLen = bandEnd - bandStart;
+  if (bandLen < 2) {
+    bandStart = 0;
+    bandEnd = n;
+    bandLen = n;
+  }
+
+  const neighborCache = new Map<string, number>();
+  const candidates: string[] = [];
+  const maxSampleAttempts = 1500;
+
+  for (let attempt = 0; attempt < maxSampleAttempts && candidates.length < 36; attempt++) {
+    const idx = bandStart + Math.floor(rng() * bandLen);
+    const w = store.words[idx];
+    if (!isGoodDynamicWord(w) || neighborCache.has(w)) {
+      continue;
+    }
+    const cnt = store.countNeighborsAbove(w, DYNAMIC_RAW_LINK_CUTOFF);
+    neighborCache.set(w, cnt);
+    if (cnt >= minNeighbors) {
+      candidates.push(w);
+    }
+  }
+
+  for (let i = 0; i < candidates.length; i++) {
+    for (let j = i + 1; j < candidates.length; j++) {
+      const a = candidates[i];
+      const b = candidates[j];
+      if (excludePairKey && pairKey(a, b) === excludePairKey) {
+        continue;
+      }
+      const cos = store.cosine(a, b);
+      if (cos !== null && cos < DYNAMIC_MAX_DIRECT_COSINE) {
+        return { start: a, end: b };
+      }
+    }
+  }
+
+  // Fallback: pick any two distinct words if store is tiny/synthetic
+  const i = Math.floor(rng() * n);
+  let j = Math.floor(rng() * n);
+  if (j === i) j = (i + 1) % n;
+  return { start: store.words[i], end: store.words[j] };
+}
+
 export function getOfflineDailyPuzzle(
-  puzzles: CuratedPuzzle[],
+  store: VectorStore,
   now: Date = new Date()
 ): PuzzleResponse {
-  if (puzzles.length === 0) {
-    throw new Error('No puzzles available');
-  }
   const wib = new Date(now.getTime() + WIB_OFFSET_MS);
   const todayUtcMs = Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth(), wib.getUTCDate());
   let daysSinceEpoch = Math.floor((todayUtcMs - EPOCH_UTC_DAY_MS) / 86400000);
   if (daysSinceEpoch < 0) daysSinceEpoch = 0;
 
-  const idx = daysSinceEpoch % puzzles.length;
-  const pz = puzzles[idx];
+  const dateStr = getWibDateString(now);
+  const rng = mulberry32(hashString32(`linkata-offline-daily:${dateStr}`));
+  const { start, end } = pickDynamicPair(store, rng);
+
   return {
-    id: pz.id,
-    start: pz.start,
-    end: pz.end,
-    theme: pz.theme,
+    id: daysSinceEpoch + 1,
+    start,
+    end,
     mode: 'daily',
     number: daysSinceEpoch + 1,
-    date: getWibDateString(now),
+    date: dateStr,
     maxWords: MAX_PLAYER_WORDS,
     linkThreshold: LINK_THRESHOLD,
     clueUnlockAt: DAILY_CLUE_UNLOCK_AT,
+    source: 'offline',
   };
 }
 
@@ -174,16 +293,11 @@ function bestShortestPath(
 
 export class GameEngine {
   readonly store: VectorStore;
-  readonly puzzles: CuratedPuzzle[];
   readonly linkThreshold: number;
+  private lastPracticePairKey?: string;
 
-  constructor(
-    store: VectorStore,
-    puzzles: CuratedPuzzle[],
-    linkThreshold = LINK_THRESHOLD
-  ) {
+  constructor(store: VectorStore, linkThreshold = LINK_THRESHOLD) {
     this.store = store;
-    this.puzzles = puzzles;
     this.linkThreshold =
       linkThreshold > 0 && linkThreshold < 1 ? linkThreshold : LINK_THRESHOLD;
   }
@@ -278,7 +392,6 @@ export class GameEngine {
       }
     }
 
-    // Retain top 5 strongest qualifying neighbors per node.
     const topSelected: Set<number>[] = Array.from({ length: n }, () => new Set());
     for (let i = 0; i < n; i++) {
       qualifying[i].sort((a, b) => {
@@ -432,26 +545,17 @@ export class GameEngine {
     };
   }
 
-  randomPracticePuzzle(excludeId?: number): PuzzleResponse {
-    if (this.puzzles.length === 0) {
-      throw new Error('No practice puzzles available');
-    }
-    let chosen = this.puzzles[Math.floor(Math.random() * this.puzzles.length)];
-    if (this.puzzles.length > 1 && excludeId) {
-      for (let i = 0; i < 8; i++) {
-        const cand =
-          this.puzzles[Math.floor(Math.random() * this.puzzles.length)];
-        if (cand.id !== excludeId) {
-          chosen = cand;
-          break;
-        }
-      }
-    }
+  randomPracticePuzzle(): PuzzleResponse {
+    const { start, end } = pickDynamicPair(
+      this.store,
+      Math.random,
+      this.lastPracticePairKey
+    );
+    this.lastPracticePairKey = pairKey(start, end);
     return {
-      id: chosen.id,
-      start: chosen.start,
-      end: chosen.end,
-      theme: chosen.theme,
+      id: hashString32(`${start}:${end}:${Date.now()}`) % 1000000000 + 1,
+      start,
+      end,
       mode: 'practice',
       maxWords: MAX_PLAYER_WORDS,
       linkThreshold: this.linkThreshold,

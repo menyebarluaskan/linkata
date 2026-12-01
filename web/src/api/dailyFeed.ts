@@ -15,12 +15,6 @@ interface FeedPuzzleEntry {
   theme?: string;
 }
 
-interface ScheduleFeed {
-  updatedAt?: string;
-  timezone?: string;
-  puzzles?: FeedPuzzleEntry[];
-}
-
 const FEED_CACHE_KEY = 'linkata:daily-feed-cache:v1';
 const FEED_TIMEOUT_MS = 4000;
 
@@ -50,70 +44,51 @@ function toDailyResponse(entry: FeedPuzzleEntry): PuzzleResponse {
   };
 }
 
-function loadCachedSchedule(): FeedPuzzleEntry[] {
+function loadCachedEntry(date: string): FeedPuzzleEntry | null {
   try {
     const raw = localStorage.getItem(FEED_CACHE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as FeedPuzzleEntry[];
-    return Array.isArray(parsed) ? parsed : [];
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as FeedPuzzleEntry;
+    if (parsed?.date === date && parsed.start && parsed.end) {
+      return parsed;
+    }
+    return null;
   } catch {
-    return [];
+    return null;
   }
 }
 
-function saveCachedSchedule(entries: FeedPuzzleEntry[]): void {
+function saveCachedEntry(entry: FeedPuzzleEntry): void {
   try {
-    localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(entries));
+    localStorage.setItem(FEED_CACHE_KEY, JSON.stringify(entry));
   } catch {
     // ignore storage errors
   }
 }
 
-function matchDate(entries: FeedPuzzleEntry[], targetDate: string): FeedPuzzleEntry | undefined {
-  return entries.find((e) => e.date === targetDate && Boolean(e.start) && Boolean(e.end));
-}
-
 export async function fetchRemoteDailyPuzzle(): Promise<PuzzleResponse | null> {
   const todayWib = getWibDateString();
   const configuredUrl = import.meta.env.VITE_DAILY_FEED_URL?.trim();
+  const feedUrl = configuredUrl || new URL('daily.json', document.baseURI).href;
 
-  const candidateUrls: string[] = [];
-  if (configuredUrl) {
-    candidateUrls.push(configuredUrl);
-  } else {
-    candidateUrls.push(
-      new URL('schedule.json', document.baseURI).href,
-      new URL('daily.json', document.baseURI).href
-    );
-  }
-
-  for (const url of candidateUrls) {
-    try {
-      const res = await fetchWithTimeout(url, FEED_TIMEOUT_MS);
-      if (!res.ok) continue;
-      const data = (await res.json()) as ScheduleFeed | FeedPuzzleEntry;
-
-      if (Array.isArray((data as ScheduleFeed).puzzles)) {
-        const entries = (data as ScheduleFeed).puzzles!;
-        saveCachedSchedule(entries);
-        const found = matchDate(entries, todayWib);
-        if (found) return toDailyResponse(found);
-      } else if ((data as FeedPuzzleEntry).date && (data as FeedPuzzleEntry).start) {
-        const single = data as FeedPuzzleEntry;
-        const cached = loadCachedSchedule().filter((e) => e.date !== single.date);
-        saveCachedSchedule([...cached, single].slice(-14));
-        if (single.date === todayWib) {
-          return toDailyResponse(single);
+  try {
+    const res = await fetchWithTimeout(feedUrl, FEED_TIMEOUT_MS);
+    if (res.ok) {
+      const entry = (await res.json()) as FeedPuzzleEntry;
+      if (entry?.date && entry.start && entry.end) {
+        saveCachedEntry(entry);
+        if (entry.date === todayWib) {
+          return toDailyResponse(entry);
         }
       }
-    } catch {
-      // try next feed candidate or fall back to cache/offline
     }
+  } catch {
+    // fall back to cached daily entry or offline generator
   }
 
-  const cachedHit = matchDate(loadCachedSchedule(), todayWib);
-  if (cachedHit) {
-    return toDailyResponse(cachedHit);
+  const cached = loadCachedEntry(todayWib);
+  if (cached) {
+    return toDailyResponse(cached);
   }
 
   return null;
