@@ -1,0 +1,6 @@
+{
+  "appId": "id.linkata.app",
+  "appName": "Linkata",
+  "webDir": "dist",
+  "bundledWebRuntime": false
+}

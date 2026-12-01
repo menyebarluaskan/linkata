@@ -1,0 +1,98 @@
+name: Daily Puzzle & GitHub Pages
+
+on:
+  schedule:
+    # 16:30 UTC = 23:30 WIB (30 minutes before midnight Jakarta time)
+    - cron: '30 16 * * *'
+  workflow_dispatch:
+    inputs:
+      dynamic:
+        description: 'Force dynamic pair generation instead of curated list'
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Generate daily puzzle feed
+        run: |
+          DYNAMIC_FLAG=""
+          if [ "${{ inputs.dynamic }}" = "true" ]; then
+            DYNAMIC_FLAG="--dynamic"
+          fi
+          go run ./cmd/gen-daily \
+            --vectors data/vectors.lkv \
+            --puzzles data/puzzles.json \
+            --history data/daily-history.json \
+            --out-dir /tmp/daily-site \
+            --days-ahead 3 \
+            $DYNAMIC_FLAG
+
+      - name: Commit updated daily history
+        run: |
+          if ! git diff --quiet data/daily-history.json || [ -n "$(git ls-files --others --exclude-standard data/daily-history.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/daily-history.json
+            git commit -m "chore: update daily puzzle history [skip ci]"
+            git push
+          fi
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Build frontend SPA + bundled engine
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile --config.strict-dep-builds=false
+          pnpm typecheck
+          pnpm build
+
+      - name: Merge daily feed artifacts into web/dist
+        run: |
+          cp -r /tmp/daily-site/* web/dist/
+          touch web/dist/.nojekyll
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

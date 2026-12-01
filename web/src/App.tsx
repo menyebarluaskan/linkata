@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, Sparkles } from 'lucide-react';
+import { fetchHealth } from './api/client';
 import { GraphBoard } from './components/GraphBoard';
 import { Header } from './components/Header';
 import { HowToPlayModal } from './components/HowToPlayModal';
@@ -31,6 +32,21 @@ export function App() {
   });
 
   const [showStats, setShowStats] = useState(false);
+  const [vocabSize, setVocabSize] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchHealth()
+      .then((h) => {
+        if (active) setVocabSize(h.vocabSize);
+      })
+      .catch(() => {
+        // handled by useGame error state
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -120,7 +136,7 @@ export function App() {
           <div className="h-[440px] sm:h-[520px] lg:h-[540px]">
             {game.loading ? (
               <div className="flex h-full items-center justify-center rounded-2xl border border-stone-200 bg-white/80 text-sm font-medium text-stone-500 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-400">
-                Memuat papan kata...
+                Memuat kamus &amp; papan kata...
               </div>
             ) : game.board ? (
               <GraphBoard
@@ -191,6 +207,15 @@ export function App() {
               onRequestClue={() => void game.triggerClue()}
             />
           </div>
+        )}
+        {vocabSize !== null && (
+          <footer className="pb-1 text-center text-[11px] text-stone-400 dark:text-zinc-500">
+            Berjalan lokal &amp; siap offline · Kamus{' '}
+            <span className="font-mono-num">
+              {vocabSize.toLocaleString('id-ID')}
+            </span>{' '}
+            kata KBBI
+          </footer>
         )}
       </main>
 

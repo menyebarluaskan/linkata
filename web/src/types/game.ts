@@ -15,6 +15,7 @@ export interface PuzzleResponse {
   maxWords: number;
   linkThreshold: number;
   clueUnlockAt: number;
+  source?: 'feed' | 'offline' | 'server';
 }
 
 export interface BoardNode {

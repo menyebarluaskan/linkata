@@ -1,5 +1,7 @@
 # Raw downloaded NLP datasets (large)
 data/raw/
+data/daily-site/
+site/
 
 # Compiled binaries
 bin/
