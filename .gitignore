@@ -8,10 +8,20 @@ bin/
 linkata
 
 # Frontend dependencies & build artifacts
+.pnpm-store/
 web/node_modules/
 web/dist/*
 !web/dist/.gitkeep
+*.tsbuildinfo
+
+# Environment & test artifacts
+.env
+.env.local
+.env.*.local
+coverage/
+*.out
 
 # OS / editor artifacts
 .DS_Store
+Thumbs.db
 *.log

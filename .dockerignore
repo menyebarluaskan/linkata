@@ -1,6 +1,11 @@
 .git
+.pnpm-store
 data/raw
+data/daily-site
+site
 bin
 web/node_modules
+*.tsbuildinfo
+.env*
 *.log
 .DS_Store
