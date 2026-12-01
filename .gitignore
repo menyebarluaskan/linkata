@@ -1,0 +1,15 @@
+# Raw downloaded NLP datasets (large)
+data/raw/
+
+# Compiled binaries
+bin/
+linkata
+
+# Frontend dependencies & build artifacts
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# OS / editor artifacts
+.DS_Store
+*.log

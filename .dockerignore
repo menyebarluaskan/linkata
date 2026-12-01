@@ -1,0 +1,6 @@
+.git
+data/raw
+bin
+web/node_modules
+*.log
+.DS_Store
