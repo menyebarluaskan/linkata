@@ -7,5 +7,14 @@
     "end": "artikel",
     "source": "dynamic",
     "generatedAt": "2026-12-01T06:29:58Z"
+  },
+  {
+    "id": 2,
+    "number": 2,
+    "date": "2026-12-02",
+    "start": "rock",
+    "end": "musa",
+    "source": "dynamic",
+    "generatedAt": "2026-12-02T14:24:07Z"
   }
 ]
