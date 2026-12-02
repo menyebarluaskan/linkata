@@ -1,13 +1,12 @@
 name: Daily Puzzle & GitHub Pages
 
 on:
+  # Intentionally omit push triggers on main so feature updates do not disrupt daily puzzle generation;
+  # deployments run on the daily cron schedule or via manual workflow_dispatch.
   schedule:
     # 17:05 UTC = 00:05 WIB (right after midnight Jakarta time)
     - cron: '5 17 * * *'
   workflow_dispatch:
-  push:
-    branches:
-      - main
 
 permissions:
   contents: write
