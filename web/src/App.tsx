@@ -133,7 +133,7 @@ export function App() {
 
         {/* Board + Inspector */}
         <div className="grid flex-1 grid-cols-1 gap-3 lg:grid-cols-[1fr_290px]">
-          <div className="h-[440px] sm:h-[520px] lg:h-[540px]">
+          <div className="h-[480px] sm:h-[520px] lg:h-[540px]">
             {game.loading ? (
               <div className="flex h-full items-center justify-center rounded-2xl border border-stone-200 bg-white/80 text-sm font-medium text-stone-500 dark:border-zinc-800 dark:bg-zinc-900/80 dark:text-zinc-400">
                 Memuat kamus &amp; papan kata...
@@ -174,7 +174,7 @@ export function App() {
                       key={w}
                       type="button"
                       onClick={() => game.setSelectedWord(w)}
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium capitalize transition ${
+                      className={`rounded-full px-3 py-1 text-xs font-medium capitalize transition sm:px-2.5 sm:py-0.5 ${
                         game.selectedWord === w
                           ? 'bg-stone-900 text-white dark:bg-teal-600'
                           : 'bg-stone-100 text-stone-700 hover:bg-stone-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'

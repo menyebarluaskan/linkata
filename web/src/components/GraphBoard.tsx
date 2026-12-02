@@ -26,6 +26,7 @@ interface SimNode extends SimulationNodeDatum {
   data: BoardNode;
   width: number;
   height: number;
+  fontSize: number;
 }
 
 interface SimLink extends SimulationLinkDatum<SimNode> {
@@ -35,12 +36,55 @@ interface SimLink extends SimulationLinkDatum<SimNode> {
   targetId: string;
 }
 
-const BOARD_WIDTH = 920;
-const BOARD_HEIGHT = 540;
+const DEFAULT_DESKTOP_WIDTH = 920;
+const DEFAULT_DESKTOP_HEIGHT = 540;
 
-function pillWidth(word: string, isEndpoint: boolean): number {
-  const base = word.length * 8.6 + 28;
-  return Math.max(isEndpoint ? 92 : 72, Math.min(180, base));
+function pillDimensions(
+  word: string,
+  isEndpoint: boolean,
+  isCompact: boolean
+): { width: number; height: number; fontSize: number } {
+  if (isCompact) {
+    return isEndpoint
+      ? {
+          width: Math.max(116, Math.min(250, word.length * 11.8 + 42)),
+          height: 48,
+          fontSize: 18,
+        }
+      : {
+          width: Math.max(96, Math.min(240, word.length * 11.2 + 38)),
+          height: 42,
+          fontSize: 17,
+        };
+  }
+  return isEndpoint
+    ? {
+        width: Math.max(96, Math.min(200, word.length * 9.0 + 30)),
+        height: 38,
+        fontSize: 14,
+      }
+    : {
+        width: Math.max(76, Math.min(200, word.length * 9.0 + 30)),
+        height: 32,
+        fontSize: 13,
+      };
+}
+
+function clampNodePos(
+  sn: Pick<SimNode, 'width' | 'height'>,
+  x: number,
+  y: number,
+  boardWidth: number,
+  boardHeight: number,
+  isPortrait: boolean
+): { x: number; y: number } {
+  const padX = Math.min(sn.width / 2 + 10, boardWidth * 0.32);
+  const topPad = isPortrait ? Math.max(sn.height / 2 + 54, 72) : sn.height / 2 + 12;
+  const bottomPad = sn.height / 2 + 14;
+  return {
+    x: Math.max(padX, Math.min(boardWidth - padX, x)),
+    y: Math.max(topPad, Math.min(boardHeight - bottomPad, y)),
+  };
 }
 
 export function GraphBoard({
@@ -51,9 +95,59 @@ export function GraphBoard({
   won,
   onSelectWord,
 }: GraphBoardProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const posCacheRef = useRef<Map<string, { x: number; y: number }>>(new Map());
   const puzzleSigRef = useRef<string>('');
+
+  const [containerSize, setContainerSize] = useState<{ width: number; height: number }>(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      return { width: Math.max(320, window.innerWidth - 32), height: 480 };
+    }
+    return { width: DEFAULT_DESKTOP_WIDTH, height: DEFAULT_DESKTOP_HEIGHT };
+  });
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const updateSize = (width: number, height: number) => {
+      const rw = Math.round(width);
+      const rh = Math.round(height);
+      if (rw <= 0 || rh <= 0) return;
+      setContainerSize((prev) =>
+        Math.abs(prev.width - rw) < 2 && Math.abs(prev.height - rh) < 2
+          ? prev
+          : { width: rw, height: rh }
+      );
+    };
+
+    const rect = el.getBoundingClientRect();
+    updateSize(rect.width, rect.height);
+
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        updateSize(entry.contentRect.width, entry.contentRect.height);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const isCompact = containerSize.width < 640;
+  const boardWidth = isCompact
+    ? 420
+    : Math.round(Math.min(DEFAULT_DESKTOP_WIDTH, Math.max(680, containerSize.width)));
+  const aspect = containerSize.height / Math.max(1, containerSize.width);
+  const boardHeight = Math.round(
+    Math.max(
+      isCompact ? 420 : 440,
+      Math.min(isCompact ? 720 : 620, boardWidth * aspect)
+    )
+  );
+  const isPortrait = isCompact && boardHeight > boardWidth;
+  const prevLayoutRef = useRef({ width: boardWidth, height: boardHeight, isPortrait });
 
   const [renderNodes, setRenderNodes] = useState<SimNode[]>([]);
   const [renderLinks, setRenderLinks] = useState<
@@ -96,6 +190,24 @@ export function GraphBoard({
     }
 
     const cache = posCacheRef.current;
+    const prevLayout = prevLayoutRef.current;
+    if (prevLayout.isPortrait !== isPortrait) {
+      cache.clear();
+    } else if (prevLayout.width !== boardWidth || prevLayout.height !== boardHeight) {
+      const sx = boardWidth / Math.max(1, prevLayout.width);
+      const sy = boardHeight / Math.max(1, prevLayout.height);
+      for (const [key, pos] of cache.entries()) {
+        cache.set(key, { x: pos.x * sx, y: pos.y * sy });
+      }
+    }
+    prevLayoutRef.current = { width: boardWidth, height: boardHeight, isPortrait };
+
+    const startPos = isPortrait
+      ? { x: boardWidth * 0.5, y: Math.max(92, boardHeight * 0.16) }
+      : { x: boardWidth * 0.15, y: boardHeight * 0.5 };
+    const endPos = isPortrait
+      ? { x: boardWidth * 0.5, y: boardHeight * 0.86 }
+      : { x: boardWidth * 0.85, y: boardHeight * 0.5 };
 
     // Helper to find strongest connected neighbor that already has cached coordinates
     const findAnchorPos = (word: string): { x: number; y: number } | null => {
@@ -115,40 +227,60 @@ export function GraphBoard({
 
     const simNodes: SimNode[] = nodes.map((n, idx) => {
       const isEndpoint = n.role === 'start' || n.role === 'end';
+      const dims = pillDimensions(n.word, isEndpoint, isCompact);
+
+      if (n.role === 'start') {
+        return {
+          id: n.word,
+          data: n,
+          width: dims.width,
+          height: dims.height,
+          fontSize: dims.fontSize,
+          x: startPos.x,
+          y: startPos.y,
+          fx: startPos.x,
+          fy: startPos.y,
+        };
+      }
+      if (n.role === 'end') {
+        return {
+          id: n.word,
+          data: n,
+          width: dims.width,
+          height: dims.height,
+          fontSize: dims.fontSize,
+          x: endPos.x,
+          y: endPos.y,
+          fx: endPos.x,
+          fy: endPos.y,
+        };
+      }
+
       const existing = cache.get(n.word);
       let x = existing?.x;
       let y = existing?.y;
 
       if (x === undefined || y === undefined) {
-        if (n.role === 'start') {
-          x = BOARD_WIDTH * 0.16;
-          y = BOARD_HEIGHT * 0.5;
-        } else if (n.role === 'end') {
-          x = BOARD_WIDTH * 0.84;
-          y = BOARD_HEIGHT * 0.5;
+        const anchor = findAnchorPos(n.word);
+        const jitterX = (((idx * 37) % 100) - 50) * 0.7;
+        const jitterY = (((idx * 53) % 100) - 50) * 0.7;
+        if (anchor) {
+          x = anchor.x + jitterX;
+          y = anchor.y + jitterY;
         } else {
-          const anchor = findAnchorPos(n.word);
-          const jitterX = (((idx * 37) % 100) - 50) * 0.8;
-          const jitterY = (((idx * 53) % 100) - 50) * 0.8;
-          if (anchor) {
-            x = anchor.x + jitterX;
-            y = anchor.y + jitterY;
-          } else {
-            x = BOARD_WIDTH * 0.5 + jitterX * 1.6;
-            y = BOARD_HEIGHT * 0.5 + jitterY * 1.6;
-          }
+          x = boardWidth * 0.5 + jitterX * 1.4;
+          y = boardHeight * 0.5 + jitterY * 1.4;
         }
       }
 
       return {
         id: n.word,
         data: n,
-        width: pillWidth(n.word, isEndpoint),
-        height: isEndpoint ? 36 : 30,
+        width: dims.width,
+        height: dims.height,
+        fontSize: dims.fontSize,
         x,
         y,
-        fx: n.role === 'start' ? BOARD_WIDTH * 0.14 : n.role === 'end' ? BOARD_WIDTH * 0.86 : undefined,
-        fy: n.role === 'start' || n.role === 'end' ? BOARD_HEIGHT * 0.5 : undefined,
       };
     });
 
@@ -176,23 +308,41 @@ export function GraphBoard({
         'link',
         forceLink<SimNode, SimLink>(simLinks)
           .id((d) => d.id)
-          .distance((l) => Math.max(82, 165 - l.score * 90))
+          .distance((l) =>
+            isCompact ? Math.max(78, 145 - l.score * 70) : Math.max(82, 165 - l.score * 90)
+          )
           .strength((l) => 0.35 + l.score * 0.4)
       )
-      .force('charge', forceManyBody<SimNode>().strength(-230).distanceMax(340))
+      .force(
+        'charge',
+        forceManyBody<SimNode>()
+          .strength(isCompact ? -190 : -230)
+          .distanceMax(isCompact ? 280 : 340)
+      )
       .force(
         'collide',
-        forceCollide<SimNode>((d) => d.width * 0.54 + 10).iterations(2)
+        forceCollide<SimNode>(
+          (d) => Math.max(d.width * 0.52, d.height * 0.65) + (isCompact ? 8 : 10)
+        ).iterations(2)
       )
       .force(
         'x',
         forceX<SimNode>((d) => {
-          if (d.data.cluster === 'start') return BOARD_WIDTH * 0.3;
-          if (d.data.cluster === 'end') return BOARD_WIDTH * 0.7;
-          return BOARD_WIDTH * 0.5;
+          if (isPortrait) return boardWidth * 0.5;
+          if (d.data.cluster === 'start') return boardWidth * 0.3;
+          if (d.data.cluster === 'end') return boardWidth * 0.7;
+          return boardWidth * 0.5;
         }).strength(0.08)
       )
-      .force('y', forceY<SimNode>(BOARD_HEIGHT * 0.5).strength(0.08))
+      .force(
+        'y',
+        forceY<SimNode>((d) => {
+          if (!isPortrait) return boardHeight * 0.5;
+          if (d.data.cluster === 'start') return boardHeight * 0.34;
+          if (d.data.cluster === 'end') return boardHeight * 0.66;
+          return boardHeight * 0.5;
+        }).strength(0.08)
+      )
       .alphaDecay(0.035);
 
     simRef.current = sim;
@@ -201,8 +351,9 @@ export function GraphBoard({
       for (const sn of simNodes) {
         if (sn.x !== undefined && sn.y !== undefined) {
           // Keep nodes gently within board bounds
-          sn.x = Math.max(60, Math.min(BOARD_WIDTH - 60, sn.x));
-          sn.y = Math.max(36, Math.min(BOARD_HEIGHT - 36, sn.y));
+          const clamped = clampNodePos(sn, sn.x, sn.y, boardWidth, boardHeight, isPortrait);
+          sn.x = clamped.x;
+          sn.y = clamped.y;
           cache.set(sn.id, { x: sn.x, y: sn.y });
         }
       }
@@ -237,17 +388,28 @@ export function GraphBoard({
     return () => {
       sim.stop();
     };
-  }, [nodes, edges]);
+  }, [nodes, edges, boardWidth, boardHeight, isCompact, isPortrait]);
+
+  const getSvgMetrics = () => {
+    const svg = svgRef.current;
+    if (!svg) return null;
+    const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const scale = Math.min(rect.width / boardWidth, rect.height / boardHeight);
+    const offsetX = (rect.width - boardWidth * scale) / 2;
+    const offsetY = (rect.height - boardHeight * scale) / 2;
+    return { rect, scale, offsetX, offsetY };
+  };
 
   const clientToBoardCoords = (clientX: number, clientY: number) => {
-    const svg = svgRef.current;
-    if (!svg) return { x: BOARD_WIDTH / 2, y: BOARD_HEIGHT / 2 };
-    const rect = svg.getBoundingClientRect();
-    const viewX = ((clientX - rect.left) / rect.width) * BOARD_WIDTH;
-    const viewY = ((clientY - rect.top) / rect.height) * BOARD_HEIGHT;
+    const metrics = getSvgMetrics();
+    if (!metrics) return { x: boardWidth / 2, y: boardHeight / 2 };
+    const { rect, scale, offsetX, offsetY } = metrics;
+    const viewX = (clientX - rect.left - offsetX) / scale;
+    const viewY = (clientY - rect.top - offsetY) / scale;
     return {
-      x: (viewX - BOARD_WIDTH / 2 - pan.x) / zoom + BOARD_WIDTH / 2,
-      y: (viewY - BOARD_HEIGHT / 2 - pan.y) / zoom + BOARD_HEIGHT / 2,
+      x: (viewX - boardWidth / 2 - pan.x) / zoom + boardWidth / 2,
+      y: (viewY - boardHeight / 2 - pan.y) / zoom + boardHeight / 2,
     };
   };
 
@@ -255,8 +417,9 @@ export function GraphBoard({
     const drag = dragStateRef.current;
     if (!drag) return;
     if (drag.type === 'pan') {
-      const dx = e.clientX - drag.startClientX;
-      const dy = e.clientY - drag.startClientY;
+      const scale = getSvgMetrics()?.scale ?? 1;
+      const dx = (e.clientX - drag.startClientX) / scale;
+      const dy = (e.clientY - drag.startClientY) / scale;
       setPan({ x: drag.startPanX + dx, y: drag.startPanY + dy });
       return;
     }
@@ -264,8 +427,9 @@ export function GraphBoard({
       const node = simNodesMapRef.current.get(drag.nodeId);
       if (!node) return;
       const pt = clientToBoardCoords(e.clientX, e.clientY);
-      node.fx = Math.max(60, Math.min(BOARD_WIDTH - 60, pt.x));
-      node.fy = Math.max(36, Math.min(BOARD_HEIGHT - 36, pt.y));
+      const clamped = clampNodePos(node, pt.x, pt.y, boardWidth, boardHeight, isPortrait);
+      node.fx = clamped.x;
+      node.fy = clamped.y;
       simRef.current?.alpha(0.25).restart();
     }
   };
@@ -285,7 +449,7 @@ export function GraphBoard({
   const handleWheel = (e: React.WheelEvent<SVGSVGElement>) => {
     e.preventDefault();
     const delta = e.deltaY < 0 ? 0.1 : -0.1;
-    setZoom((z) => Math.max(0.6, Math.min(2.2, Number((z + delta).toFixed(2)))));
+    setZoom((z) => Math.max(0.5, Math.min(2.2, Number((z + delta).toFixed(2)))));
   };
 
   const nodeStyle = (n: BoardNode) => {
@@ -337,7 +501,10 @@ export function GraphBoard({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-2xl border border-stone-200/90 bg-white/95 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/95">
+    <div
+      ref={containerRef}
+      className="relative h-full w-full overflow-hidden rounded-2xl border border-stone-200/90 bg-white/95 shadow-sm dark:border-zinc-800 dark:bg-zinc-900/95"
+    >
       {/* Subtle dot grid */}
       <div
         className="pointer-events-none absolute inset-0 opacity-40 dark:opacity-20"
@@ -377,7 +544,7 @@ export function GraphBoard({
         </button>
         <button
           type="button"
-          onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.2).toFixed(2))))}
+          onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.2).toFixed(2))))}
           aria-label="Perkecil"
           title="Perkecil"
           className="rounded-lg p-1.5 text-stone-600 hover:bg-stone-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
@@ -400,7 +567,7 @@ export function GraphBoard({
 
       <svg
         ref={svgRef}
-        viewBox={`0 0 ${BOARD_WIDTH} ${BOARD_HEIGHT}`}
+        viewBox={`0 0 ${boardWidth} ${boardHeight}`}
         className="h-full w-full touch-none select-none cursor-grab active:cursor-grabbing"
         onWheel={handleWheel}
         onPointerDown={(e) => {
@@ -420,7 +587,7 @@ export function GraphBoard({
         onPointerLeave={handlePointerUp}
       >
         <g
-          transform={`translate(${BOARD_WIDTH / 2 + pan.x}, ${BOARD_HEIGHT / 2 + pan.y}) scale(${zoom}) translate(${-BOARD_WIDTH / 2}, ${-BOARD_HEIGHT / 2})`}
+          transform={`translate(${boardWidth / 2 + pan.x}, ${boardHeight / 2 + pan.y}) scale(${zoom}) translate(${-boardWidth / 2}, ${-boardHeight / 2})`}
         >
           {/* Edges */}
           {renderLinks.map((link) => {
@@ -462,11 +629,11 @@ export function GraphBoard({
                 {(isHighlighted || (link.onPath && won)) && (
                   <g transform={`translate(${(x1 + x2) / 2}, ${(y1 + y2) / 2})`}>
                     <rect
-                      x={-18}
-                      y={-10}
-                      width={36}
-                      height={20}
-                      rx={10}
+                      x={isCompact ? -25 : -20}
+                      y={isCompact ? -13 : -11}
+                      width={isCompact ? 50 : 40}
+                      height={isCompact ? 26 : 22}
+                      rx={isCompact ? 13 : 11}
                       fill={link.onPath && won ? '#ECFDF5' : '#FFFFFF'}
                       stroke={link.onPath && won ? '#10B981' : '#0D9488'}
                       strokeWidth={1.2}
@@ -474,7 +641,7 @@ export function GraphBoard({
                     <text
                       textAnchor="middle"
                       dominantBaseline="central"
-                      fontSize={10}
+                      fontSize={isCompact ? 13 : 11}
                       fontWeight={700}
                       className="font-mono-num"
                       fill={link.onPath && won ? '#047857' : '#0F766E'}
@@ -489,8 +656,8 @@ export function GraphBoard({
 
           {/* Nodes */}
           {renderNodes.map((sn) => {
-            const x = sn.x ?? BOARD_WIDTH / 2;
-            const y = sn.y ?? BOARD_HEIGHT / 2;
+            const x = sn.x ?? boardWidth / 2;
+            const y = sn.y ?? boardHeight / 2;
             const st = nodeStyle(sn.data);
             const isSelected = selectedWord === sn.id;
             const isConnectedToSelected =
@@ -548,7 +715,7 @@ export function GraphBoard({
                 <text
                   textAnchor="middle"
                   dominantBaseline="central"
-                  fontSize={sn.data.role !== 'player' ? 13 : 12}
+                  fontSize={sn.fontSize}
                   fontWeight={sn.data.role !== 'player' ? 700 : 600}
                   fill={st.text}
                   style={{ textTransform: 'capitalize', pointerEvents: 'none' }}
