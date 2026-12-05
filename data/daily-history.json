@@ -43,5 +43,14 @@
     "end": "rezim",
     "source": "dynamic",
     "generatedAt": "2026-12-04T23:46:22Z"
+  },
+  {
+    "id": 6,
+    "number": 6,
+    "date": "2026-12-06",
+    "start": "sinyal",
+    "end": "ikon",
+    "source": "dynamic",
+    "generatedAt": "2026-12-05T23:00:48Z"
   }
 ]
