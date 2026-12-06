@@ -52,5 +52,14 @@
     "end": "ikon",
     "source": "dynamic",
     "generatedAt": "2026-12-05T23:00:48Z"
+  },
+  {
+    "id": 7,
+    "number": 7,
+    "date": "2026-12-07",
+    "start": "anggaran",
+    "end": "bahaya",
+    "source": "dynamic",
+    "generatedAt": "2026-12-06T23:12:18Z"
   }
 ]
