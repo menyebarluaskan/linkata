@@ -97,5 +97,14 @@
     "end": "said",
     "source": "dynamic",
     "generatedAt": "2026-12-11T08:26:20Z"
+  },
+  {
+    "id": 12,
+    "number": 12,
+    "date": "2026-12-12",
+    "start": "manis",
+    "end": "pidato",
+    "source": "dynamic",
+    "generatedAt": "2026-12-12T08:41:28Z"
   }
 ]
