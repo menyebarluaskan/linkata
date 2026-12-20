@@ -178,5 +178,14 @@
     "end": "vertikal",
     "source": "dynamic",
     "generatedAt": "2026-12-19T20:11:33Z"
+  },
+  {
+    "id": 21,
+    "number": 21,
+    "date": "2026-12-21",
+    "start": "istimewa",
+    "end": "pesawat",
+    "source": "dynamic",
+    "generatedAt": "2026-12-20T20:31:13Z"
   }
 ]
