@@ -196,5 +196,14 @@
     "end": "hukum",
     "source": "dynamic",
     "generatedAt": "2026-12-21T23:30:37Z"
+  },
+  {
+    "id": 23,
+    "number": 23,
+    "date": "2026-12-23",
+    "start": "organik",
+    "end": "nusantara",
+    "source": "dynamic",
+    "generatedAt": "2026-12-22T21:51:57Z"
   }
 ]
