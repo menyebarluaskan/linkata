@@ -205,5 +205,14 @@
     "end": "nusantara",
     "source": "dynamic",
     "generatedAt": "2026-12-22T21:51:57Z"
+  },
+  {
+    "id": 24,
+    "number": 24,
+    "date": "2026-12-24",
+    "start": "pihak",
+    "end": "arab",
+    "source": "dynamic",
+    "generatedAt": "2026-12-23T21:53:04Z"
   }
 ]
