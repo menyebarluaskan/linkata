@@ -214,5 +214,14 @@
     "end": "arab",
     "source": "dynamic",
     "generatedAt": "2026-12-23T21:53:04Z"
+  },
+  {
+    "id": 25,
+    "number": 25,
+    "date": "2026-12-25",
+    "start": "sombong",
+    "end": "singgah",
+    "source": "dynamic",
+    "generatedAt": "2026-12-24T21:55:33Z"
   }
 ]
