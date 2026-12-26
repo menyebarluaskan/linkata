@@ -232,5 +232,14 @@
     "end": "kadang",
     "source": "dynamic",
     "generatedAt": "2026-12-25T21:54:56Z"
+  },
+  {
+    "id": 27,
+    "number": 27,
+    "date": "2026-12-27",
+    "start": "ahli",
+    "end": "madrasah",
+    "source": "dynamic",
+    "generatedAt": "2026-12-26T20:45:17Z"
   }
 ]
