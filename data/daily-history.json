@@ -268,5 +268,14 @@
     "end": "larangan",
     "source": "dynamic",
     "generatedAt": "2026-12-29T22:40:16Z"
+  },
+  {
+    "id": 31,
+    "number": 31,
+    "date": "2026-12-31",
+    "start": "ramai",
+    "end": "lulusan",
+    "source": "dynamic",
+    "generatedAt": "2026-12-30T22:44:27Z"
   }
 ]
