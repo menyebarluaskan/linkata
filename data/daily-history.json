@@ -277,5 +277,14 @@
     "end": "lulusan",
     "source": "dynamic",
     "generatedAt": "2026-12-30T22:44:27Z"
+  },
+  {
+    "id": 32,
+    "number": 32,
+    "date": "2027-01-01",
+    "start": "ilmu",
+    "end": "buang",
+    "source": "dynamic",
+    "generatedAt": "2026-12-31T22:36:23Z"
   }
 ]
